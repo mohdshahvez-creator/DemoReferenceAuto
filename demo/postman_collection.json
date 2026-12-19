@@ -1,0 +1,160 @@
+{
+  "info": {
+    "name": "Instagram Appium Automation PoC",
+    "_postman_id": "a7c2e9b1-4d3f-4a8e-9c12-1b2c3d4e5f60",
+    "description": "Complete Postman / Apidog collection for testing the Spring Boot + Appium 2 + ADB + Neon PostgreSQL Instagram automation PoC.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "appiumUrl",
+      "value": "http://127.0.0.1:4723",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Appium Server Health Check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://127.0.0.1:4723/status",
+          "protocol": "http",
+          "host": [
+            "127",
+            "0",
+            "0",
+            "1"
+          ],
+          "port": "4723",
+          "path": [
+            "status"
+          ]
+        },
+        "description": "Verify local Appium 2 server is running and ready to accept sessions."
+      },
+      "response": []
+    },
+    {
+      "name": "1. Seed Targets (from targets.json)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/demo/seed",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "demo",
+            "seed"
+          ]
+        },
+        "description": "Reads src/main/resources/targets.json and upserts all usernames into demo_targets as PENDING."
+      },
+      "response": []
+    },
+    {
+      "name": "2. Seed Custom Targets (JSON Body)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "[\n  \"instagram\",\n  \"natgeo\",\n  \"nasa\",\n  \"google\"\n]",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/demo/seed",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "demo",
+            "seed"
+          ]
+        },
+        "description": "Upserts a custom JSON array of Instagram usernames into demo_targets as PENDING."
+      },
+      "response": []
+    },
+    {
+      "name": "3. Start Automation Bot",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/demo/start",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "demo",
+            "start"
+          ]
+        },
+        "description": "Starts the Java 25 virtual-thread Instagram automation loop for all PENDING targets."
+      },
+      "response": []
+    },
+    {
+      "name": "4. Get Live Status",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/demo/status",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "demo",
+            "status"
+          ]
+        },
+        "description": "Returns running flag, connected device state, target counts by status, and the 20 most recently updated targets."
+      },
+      "response": []
+    },
+    {
+      "name": "5. Stop Automation Bot",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/demo/stop",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "demo",
+            "stop"
+          ]
+        },
+        "description": "Sets running=false so the bot halts gracefully after finishing the current step."
+      },
+      "response": []
+    }
+  ]
+}
