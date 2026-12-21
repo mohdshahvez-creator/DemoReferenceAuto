@@ -44,6 +44,8 @@ public class AppiumDriverManager {
                 .setNoReset(true)
                 .amend("appium:dontStopAppOnReset", true)
                 .amend("appium:ignoreHiddenApiPolicyError", true)
+                .amend("appium:uiautomator2ServerInstallTimeout", 60000)
+                .amend("appium:adbExecTimeout", 60000)
                 .setNewCommandTimeout(Duration.ofSeconds(120))
                 .setSystemPort(systemPort);
 

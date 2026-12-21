@@ -45,6 +45,7 @@ public class InstagramBotService {
             "//*[@resource-id='com.instagram.android:id/igds_prism_chip_label' or @resource-id='com.instagram.android:id/tab_button_name_text'][@text='Accounts']");
     private static final By SEARCH_RESULT_USERNAME_BY = By.id("com.instagram.android:id/row_search_user_username");
     private static final By FOLLOW_BUTTON_BY = By.id("com.instagram.android:id/profile_header_follow_button");
+    private static final By UNFOLLOW_CONFIRM_BY = By.xpath("//*[@text='Unfollow']");
     private static final By GRID_POST_BY = By.id("com.instagram.android:id/image_button");
     private static final By LIKE_BUTTON_BY = By.id("com.instagram.android:id/row_feed_button_like");
 
@@ -59,11 +60,28 @@ public class InstagramBotService {
     private final AtomicInteger activeWorkers = new AtomicInteger(0);
     private final Set<String> activeUdids = ConcurrentHashMap.newKeySet();
 
+    public enum BotAction {
+        FOLLOW_AND_LIKE,
+        UNFOLLOW
+    }
+
     public boolean isRunning() {
         return running.get() || activeWorkers.get() > 0;
     }
 
+    public boolean isDeviceRunning(String udid) {
+        return udid != null && activeUdids.contains(udid);
+    }
+
     public List<String> start() {
+        return startWithAction(BotAction.FOLLOW_AND_LIKE);
+    }
+
+    public List<String> startUnfollow() {
+        return startWithAction(BotAction.UNFOLLOW);
+    }
+
+    private List<String> startWithAction(BotAction action) {
         if (!running.compareAndSet(false, true)) {
             return List.of();
         }
@@ -80,7 +98,7 @@ public class InstagramBotService {
             String udid = udids.get(i);
             int systemPort = properties.getSystemPort() + i;
             activeUdids.add(udid);
-            Thread.startVirtualThread(() -> runDeviceLoop(udid, systemPort));
+            Thread.startVirtualThread(() -> runDeviceLoop(udid, systemPort, action));
         }
         return udids;
     }
@@ -92,11 +110,11 @@ public class InstagramBotService {
         }
     }
 
-    private void runDeviceLoop(String udid, int systemPort) {
+    private void runDeviceLoop(String udid, int systemPort, BotAction action) {
         try {
             updateDeviceStatus(udid, DeviceStatus.RUNNING, null);
             AndroidDriver driver = driverManager.getOrCreateDriver(udid, systemPort);
-            log.info("Started worker on device {} (systemPort={})", udid, systemPort);
+            log.info("Started {} worker on device {} (systemPort={})", action, udid, systemPort);
 
             while (running.get()) {
                 Optional<DemoTarget> claimed = targetSeedService.claimNextPendingTarget();
@@ -104,7 +122,7 @@ public class InstagramBotService {
                     log.info("No more PENDING targets for device {}", udid);
                     break;
                 }
-                processSingleTarget(udid, driver, claimed.get());
+                processSingleTarget(udid, driver, claimed.get(), action);
             }
 
             if (running.get()) {
@@ -123,14 +141,14 @@ public class InstagramBotService {
         }
     }
 
-    private void processSingleTarget(String udid, AndroidDriver driver, DemoTarget target) {
+    private void processSingleTarget(String udid, AndroidDriver driver, DemoTarget target, BotAction action) {
         String username = target.getTargetUsername();
-        log.info("[{}] Processing target @{}", udid, username);
+        log.info("[{}] Processing target @{} ({})", udid, username, action);
 
         try {
             // 1. Ensure Instagram is in foreground
             driver.activateApp(INSTAGRAM_PACKAGE);
-            gestures.sleepRandom(1200, 2000);
+            gestures.sleepRandom(600, 1000);
 
             if (!running.get()) {
                 resetToPending(target);
@@ -157,7 +175,21 @@ public class InstagramBotService {
             }
 
             gestures.tap(driver, match.get());
-            gestures.sleepRandom(1800, 2800);
+            gestures.sleepRandom(1100, 1700);
+
+            if (action == BotAction.UNFOLLOW) {
+                TargetStatus unfollowOutcome = handleUnfollow(driver, udid, username);
+                if (unfollowOutcome == TargetStatus.FAILED) {
+                    markFailed(target, "Unfollow button state did not update to Follow after retries");
+                    return;
+                }
+                target.setStatus(unfollowOutcome);
+                target.setLikesDone(0);
+                target.setErrorMessage(null);
+                targetRepository.save(target);
+                log.info("[{}] Finished unfollow @{}: status={}", udid, username, unfollowOutcome);
+                return;
+            }
 
             // 5. Check / perform Follow
             TargetStatus followOutcome = handleFollow(driver, udid, username);
@@ -185,19 +217,19 @@ public class InstagramBotService {
         WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(10));
         WebElement searchTab = findSearchTabWithBackRecovery(driver, wait);
         gestures.tap(driver, searchTab);
-        gestures.sleepRandom(900, 1500);
+        gestures.sleepRandom(500, 850);
 
         WebElement searchInput = wait.until(ExpectedConditions.presenceOfElementLocated(SEARCH_INPUT_BY));
         Point safePoint = gestures.safeLeftTapPoint(searchInput, 110);
         gestures.tapPoint(driver, safePoint.getX(), safePoint.getY());
-        gestures.sleepRandom(600, 1000);
+        gestures.sleepRandom(350, 600);
 
         WebElement activeInput = wait.until(ExpectedConditions.presenceOfElementLocated(SEARCH_INPUT_BY));
         activeInput.clear();
         activeInput.sendKeys(username);
-        gestures.sleepRandom(500, 900);
+        gestures.sleepRandom(300, 550);
         driver.pressKey(new KeyEvent(AndroidKey.ENTER));
-        gestures.sleepRandom(1800, 2600);
+        gestures.sleepRandom(1100, 1700);
         return true;
     }
 
@@ -221,7 +253,7 @@ public class InstagramBotService {
         List<WebElement> tabs = driver.findElements(ACCOUNTS_CHIP_BY);
         if (!tabs.isEmpty()) {
             gestures.tap(driver, tabs.getFirst());
-            gestures.sleepRandom(1400, 2200);
+            gestures.sleepRandom(900, 1400);
         }
     }
 
@@ -234,7 +266,7 @@ public class InstagramBotService {
                     return Optional.of(el);
                 }
             }
-            gestures.sleepRandom(800, 1200);
+            gestures.sleepRandom(500, 800);
         }
         return Optional.empty();
     }
@@ -252,7 +284,7 @@ public class InstagramBotService {
         if ("Follow".equalsIgnoreCase(btnText) || "Follow Back".equalsIgnoreCase(btnText)) {
             gestures.tap(driver, followBtn);
             for (int retry = 1; retry <= MAX_RE_CHECK_FOLLOW_RETRIES; retry++) {
-                gestures.sleepRandom(1500, 3000);
+                gestures.sleepRandom(1000, 1800);
                 List<WebElement> refreshed = driver.findElements(FOLLOW_BUTTON_BY);
                 if (!refreshed.isEmpty()) {
                     String updated = safeText(refreshed.getFirst());
@@ -269,12 +301,49 @@ public class InstagramBotService {
         return TargetStatus.FAILED;
     }
 
+    private TargetStatus handleUnfollow(AndroidDriver driver, String udid, String username) {
+        WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(8));
+        WebElement followBtn = wait.until(ExpectedConditions.presenceOfElementLocated(FOLLOW_BUTTON_BY));
+        String btnText = safeText(followBtn);
+
+        if ("Follow".equalsIgnoreCase(btnText) || "Follow Back".equalsIgnoreCase(btnText)) {
+            log.info("[{}] @{} is already not followed ({})", udid, username, btnText);
+            return TargetStatus.NOT_FOLLOWING;
+        }
+
+        if ("Following".equalsIgnoreCase(btnText) || "Requested".equalsIgnoreCase(btnText)) {
+            gestures.tap(driver, followBtn);
+            gestures.sleepRandom(700, 1200);
+
+            List<WebElement> confirmBtns = driver.findElements(UNFOLLOW_CONFIRM_BY);
+            if (!confirmBtns.isEmpty()) {
+                gestures.tap(driver, confirmBtns.getFirst());
+            }
+
+            for (int retry = 1; retry <= MAX_RE_CHECK_FOLLOW_RETRIES; retry++) {
+                gestures.sleepRandom(900, 1600);
+                List<WebElement> refreshed = driver.findElements(FOLLOW_BUTTON_BY);
+                if (!refreshed.isEmpty()) {
+                    String updated = safeText(refreshed.getFirst());
+                    if ("Follow".equalsIgnoreCase(updated) || "Follow Back".equalsIgnoreCase(updated)) {
+                        log.info("[{}] @{} unfollow confirmed ({}) on check {}", udid, username, updated, retry);
+                        return TargetStatus.UNFOLLOW_SUCCESSFULLY;
+                    }
+                }
+            }
+            return TargetStatus.FAILED;
+        }
+
+        log.warn("[{}] Unexpected follow/unfollow button text '{}' for @{}", udid, btnText, username);
+        return TargetStatus.FAILED;
+    }
+
     private int likeUserPosts(AndroidDriver driver, int maxLikes) {
         if (maxLikes <= 0) {
             return 0;
         }
         gestures.scrollDown(driver);
-        gestures.sleepRandom(800, 1400);
+        gestures.sleepRandom(500, 850);
 
         List<WebElement> gridPosts = driver.findElements(GRID_POST_BY);
         if (gridPosts.isEmpty()) {
@@ -283,7 +352,7 @@ public class InstagramBotService {
         }
 
         gestures.tap(driver, gridPosts.getFirst());
-        gestures.sleepRandom(1400, 2200);
+        gestures.sleepRandom(900, 1400);
 
         int likesDone = 0;
         int scrollsWithoutNewLike = 0;
@@ -303,7 +372,7 @@ public class InstagramBotService {
                 gestures.tap(driver, likeBtn);
                 likesDone++;
                 likedThisView = true;
-                gestures.sleepRandom(2000, 4000);
+                gestures.sleepRandom(1100, 2100);
             }
 
             if (likesDone >= maxLikes || !running.get()) {
@@ -312,11 +381,11 @@ public class InstagramBotService {
 
             scrollsWithoutNewLike = likedThisView ? 0 : scrollsWithoutNewLike + 1;
             gestures.scrollDown(driver);
-            gestures.sleepRandom(1200, 2000);
+            gestures.sleepRandom(700, 1200);
         }
 
         driver.navigate().back();
-        gestures.sleepRandom(800, 1300);
+        gestures.sleepRandom(450, 750);
         return likesDone;
     }
 

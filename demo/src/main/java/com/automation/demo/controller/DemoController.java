@@ -7,11 +7,15 @@ import com.automation.demo.repository.DemoDeviceRepository;
 import com.automation.demo.repository.DemoTargetRepository;
 import com.automation.demo.service.InstagramBotService;
 import com.automation.demo.service.TargetSeedService;
+import com.automation.demo.service.TargetUploadService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import tools.jackson.core.type.TypeReference;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.EnumMap;
@@ -24,27 +28,39 @@ import java.util.Map;
 public class DemoController {
 
     private final TargetSeedService seedService;
+    private final TargetUploadService targetUploadService;
     private final InstagramBotService botService;
     private final DemoDeviceRepository deviceRepository;
     private final DemoTargetRepository targetRepository;
     private final ObjectMapper objectMapper;
 
     @PostMapping("/seed")
-    public ResponseEntity<Map<String, Object>> seed(HttpEntity<String> entity) {
+    public ResponseEntity<TargetUploadService.UploadSummary> seed(HttpEntity<String> entity) {
         String body = entity.getBody();
-        List<DemoTarget> seeded;
-        if (body == null || body.isBlank()) {
-            seeded = seedService.seedFromResource();
-        } else {
-            List<String> usernames = objectMapper.readValue(body, new TypeReference<>() {});
-            seeded = (usernames == null || usernames.isEmpty())
-                    ? seedService.seedFromResource()
-                    : seedService.upsertTargets(usernames);
+        if (body == null || body.isBlank() || body.trim().startsWith("[")) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Legacy round-robin seed without placementName or accountUsername is not supported. Use { \"placementName\": \"202-A1\", \"targets\": [...] }.");
         }
-        return ResponseEntity.ok(Map.of(
-                "seededCount", seeded.size(),
-                "targets", seeded
-        ));
+        TargetUploadService.ScopedSeedRequest request = objectMapper.readValue(
+                body, TargetUploadService.ScopedSeedRequest.class);
+        return ResponseEntity.ok(targetUploadService.seedScoped(request));
+    }
+
+    @PostMapping(value = "/targets/upload-csv", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<TargetUploadService.UploadSummary> uploadCsv(@RequestParam("file") MultipartFile file) {
+        return ResponseEntity.ok(targetUploadService.uploadCsv(file));
+    }
+
+    @PostMapping("/targets/assign")
+    public ResponseEntity<TargetUploadService.UploadSummary> assignManual(
+            @RequestBody TargetUploadService.ManualAssignRequest request) {
+        return ResponseEntity.ok(targetUploadService.assignManual(request));
+    }
+
+    @PostMapping("/targets/retry")
+    public ResponseEntity<Map<String, Object>> retryFailed(@RequestBody TargetUploadService.RetryRequest request) {
+        return ResponseEntity.ok(targetUploadService.retryFailed(request));
     }
 
     @PostMapping("/start")
@@ -54,9 +70,25 @@ public class DemoController {
         return ResponseEntity.ok(Map.of(
                 "started", started,
                 "running", botService.isRunning(),
+                "mode", "FOLLOW_AND_LIKE",
                 "devices", startedDevices,
                 "message", started
                         ? "Automation started on " + startedDevices.size() + " device(s)"
+                        : "Automation is already running"
+        ));
+    }
+
+    @PostMapping("/unfollow/start")
+    public ResponseEntity<Map<String, Object>> startUnfollow() {
+        List<String> startedDevices = botService.startUnfollow();
+        boolean started = !startedDevices.isEmpty();
+        return ResponseEntity.ok(Map.of(
+                "started", started,
+                "running", botService.isRunning(),
+                "mode", "UNFOLLOW",
+                "devices", startedDevices,
+                "message", started
+                        ? "Unfollow automation started on " + startedDevices.size() + " device(s)"
                         : "Automation is already running"
         ));
     }

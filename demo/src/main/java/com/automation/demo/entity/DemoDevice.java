@@ -6,7 +6,7 @@ import lombok.*;
 import java.time.Instant;
 
 @Entity
-@Table(name = "demo_devices")
+@Table(name = "devices")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -32,10 +32,19 @@ public class DemoDevice {
     @Column(length = 1024)
     private String lastError;
 
+    @Column(nullable = false, updatable = false)
+    private Instant createdAt;
+
     @Column(nullable = false)
     private Instant updatedAt;
 
     @PrePersist
+    void onCreate() {
+        Instant now = Instant.now();
+        this.createdAt = now;
+        this.updatedAt = now;
+    }
+
     @PreUpdate
     void touchUpdatedAt() {
         this.updatedAt = Instant.now();
