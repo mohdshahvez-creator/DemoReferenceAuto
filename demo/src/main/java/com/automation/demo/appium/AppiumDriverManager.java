@@ -74,6 +74,15 @@ public class AppiumDriverManager {
             }
         }
 
+        List<String> found = scanOnlineAdbDevices();
+        if (found.isEmpty()) {
+            throw new IllegalStateException("No online USB Android device found via 'adb devices'. Set demo.appium.udid or connect a phone.");
+        }
+        log.info("Detected {} online ADB device(s): {}", found.size(), found);
+        return found;
+    }
+
+    public List<String> scanOnlineAdbDevices() {
         List<String> found = new ArrayList<>();
         try {
             Process process = new ProcessBuilder("adb", "devices")
@@ -97,11 +106,6 @@ public class AppiumDriverManager {
         } catch (Exception e) {
             throw new IllegalStateException("Failed to run 'adb devices': " + e.getMessage(), e);
         }
-
-        if (found.isEmpty()) {
-            throw new IllegalStateException("No online USB Android device found via 'adb devices'. Set demo.appium.udid or connect a phone.");
-        }
-        log.info("Detected {} online ADB device(s): {}", found.size(), found);
         return found;
     }
 

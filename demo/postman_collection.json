@@ -222,6 +222,63 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "3.4 Get ADB Devices (Online/Offline) [ADMIN]",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwtToken}}", "type": "text" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/demo/devices/adb",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "demo", "devices", "adb"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.5 Auto-Bind Preview (Does Not Save) [ADMIN]",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{jwtToken}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"classCode\": \"202\",\n  \"confirm\": false\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/demo/placements/auto-bind",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "demo", "placements", "auto-bind"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.6 Auto-Bind Confirm (Saves Selected Slots) [ADMIN]",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json", "type": "text" },
+              { "key": "Authorization", "value": "Bearer {{jwtToken}}", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"classCode\": \"202\",\n  \"confirm\": true,\n  \"assignments\": [\n    {\n      \"udid\": \"BQEE4DGYU8OFS8YP\",\n      \"deviceName\": \"CPH2471\",\n      \"placementName\": \"202-A1\",\n      \"accountUsername\": \"mohd_shahvez\",\n      \"dailyFollowLimit\": 20\n    },\n    {\n      \"udid\": \"WWR44LQCMFTWFIJJ\",\n      \"deviceName\": \"oppoa16k\",\n      \"placementName\": \"202-A2\",\n      \"accountUsername\": \"second_account\",\n      \"dailyFollowLimit\": 20\n    }\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/demo/placements/auto-bind",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "demo", "placements", "auto-bind"]
+            }
+          },
+          "response": []
         }
       ]
     },

@@ -1,5 +1,6 @@
 package com.automation.demo.service;
 
+import com.automation.demo.appium.AppiumDriverManager;
 import com.automation.demo.config.AppiumProperties;
 import com.automation.demo.entity.*;
 import com.automation.demo.repository.*;
@@ -34,6 +35,8 @@ class PlacementServiceTest {
     private AssignmentHistoryRepository historyRepository;
     @Mock
     private InstagramBotService botService;
+    @Mock
+    private AppiumDriverManager driverManager;
 
     private PlacementService placementService;
 
@@ -48,6 +51,7 @@ class PlacementServiceTest {
                 taskRepository,
                 historyRepository,
                 botService,
+                driverManager,
                 props
         );
     }
@@ -171,5 +175,50 @@ class PlacementServiceTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
                 () -> placementService.bind(req, "admin1"));
         assertEquals(409, ex.getStatusCode().value());
+    }
+
+    @Test
+    void autoBindPreviewDoesNotSaveToDatabase() {
+        DemoDevice existingDev = DemoDevice.builder().id(1L).udid("UDID-1").deviceName("CPH2471").build();
+        Placement occupied = Placement.builder()
+                .id(10L).placementName("202-A1").classCode("202").rowLetter("A").slotNumber((short) 1).device(existingDev).build();
+
+        when(driverManager.scanOnlineAdbDevices()).thenReturn(List.of("UDID-1", "UDID-2"));
+        when(placementRepository.findByClassCodeOrderByRowLetterAscSlotNumberAsc("202")).thenReturn(List.of(occupied));
+        when(deviceRepository.findByUdid("UDID-1")).thenReturn(Optional.of(existingDev));
+        when(placementRepository.findByDeviceId(1L)).thenReturn(Optional.of(occupied));
+        when(deviceRepository.findByUdid("UDID-2")).thenReturn(Optional.empty());
+        when(driverManager.detectDeviceModel("UDID-2")).thenReturn("oppoa16k");
+
+        var resp = placementService.autoBind(new PlacementService.AutoBindRequest("202", false, null), "admin1");
+
+        assertFalse(resp.confirmed());
+        assertEquals(1, resp.alreadyBound().size());
+        assertEquals("202-A1", resp.alreadyBound().getFirst().placementName());
+        assertEquals(1, resp.proposals().size());
+        assertEquals("UDID-2", resp.proposals().getFirst().udid());
+        assertEquals("202-A2", resp.proposals().getFirst().proposedPlacement());
+        verify(placementRepository, never()).save(any());
+        verify(historyRepository, never()).save(any());
+    }
+
+    @Test
+    void autoBindConfirmWithEditedSlotBindsDevice() {
+        Placement p3 = Placement.builder()
+                .id(12L).placementName("202-A3").classCode("202").rowLetter("A").slotNumber((short) 3).build();
+        DemoDevice d2 = DemoDevice.builder().id(2L).udid("UDID-2").deviceName("oppoa16k").build();
+
+        when(placementRepository.findByClassCodeAndRowLetterAndSlotNumber("202", "A", (short) 3))
+                .thenReturn(Optional.of(p3));
+        when(deviceRepository.findByUdid("UDID-2")).thenReturn(Optional.of(d2));
+        when(accountRepository.findByPlacementId(12L)).thenReturn(Optional.empty());
+
+        var slot = new PlacementService.AutoBindSlot("UDID-2", "oppoa16k", "202-A3", null, null);
+        var resp = placementService.autoBind(new PlacementService.AutoBindRequest("202", true, List.of(slot)), "admin1");
+
+        assertTrue(resp.confirmed());
+        assertEquals(1, resp.boundResults().size());
+        assertEquals("202-A3", resp.boundResults().getFirst().placementName());
+        verify(historyRepository, times(1)).save(any());
     }
 }

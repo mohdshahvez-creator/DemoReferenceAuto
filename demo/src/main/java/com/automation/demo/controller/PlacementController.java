@@ -32,6 +32,14 @@ public class PlacementController {
         return ResponseEntity.ok(placementService.unbind(request, authentication.getName()));
     }
 
+    @PostMapping("/auto-bind")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<PlacementService.AutoBindResponse> autoBind(
+            @RequestBody PlacementService.AutoBindRequest request,
+            Authentication authentication) {
+        return ResponseEntity.ok(placementService.autoBind(request, authentication.getName()));
+    }
+
     @GetMapping("/class/{classCode}")
     public ResponseEntity<List<PlacementService.PlacementGridSlot>> getClassGrid(@PathVariable String classCode) {
         return ResponseEntity.ok(placementService.getClassGrid(classCode));

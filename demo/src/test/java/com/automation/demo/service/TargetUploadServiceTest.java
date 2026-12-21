@@ -1,5 +1,6 @@
 package com.automation.demo.service;
 
+import com.automation.demo.appium.AppiumDriverManager;
 import com.automation.demo.config.AppiumProperties;
 import com.automation.demo.entity.*;
 import com.automation.demo.repository.*;
@@ -37,6 +38,8 @@ class TargetUploadServiceTest {
     @Mock
     private InstagramBotService botService;
     @Mock
+    private AppiumDriverManager driverManager;
+    @Mock
     private JdbcTemplate jdbcTemplate;
 
     private TargetUploadService targetUploadService;
@@ -46,7 +49,7 @@ class TargetUploadServiceTest {
         AppiumProperties props = new AppiumProperties();
         PlacementService placementService = new PlacementService(
                 placementRepository, deviceRepository, accountRepository,
-                taskRepository, historyRepository, botService, props);
+                taskRepository, historyRepository, botService, driverManager, props);
         targetUploadService = new TargetUploadService(
                 placementService, placementRepository, accountRepository, taskRepository, jdbcTemplate);
     }

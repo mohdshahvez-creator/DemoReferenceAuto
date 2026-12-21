@@ -48,7 +48,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/login", "/api/auth/logout").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/api/demo/placements/bind", "/api/demo/placements/unbind").hasRole("ADMIN")
+                        .requestMatchers("/api/demo/placements/bind", "/api/demo/placements/unbind", "/api/demo/placements/auto-bind", "/api/demo/devices/adb").hasRole("ADMIN")
                         .requestMatchers("/api/demo/**").hasAnyRole("ADMIN", "OPERATOR")
                         .anyRequest().authenticated()
                 )

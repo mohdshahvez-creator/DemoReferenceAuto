@@ -1,5 +1,6 @@
 package com.automation.demo.service;
 
+import com.automation.demo.appium.AppiumDriverManager;
 import com.automation.demo.config.AppiumProperties;
 import com.automation.demo.entity.*;
 import com.automation.demo.repository.*;
@@ -11,9 +12,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.EnumMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -29,9 +28,46 @@ public class PlacementService {
     private final TargetTaskRepository taskRepository;
     private final AssignmentHistoryRepository historyRepository;
     private final InstagramBotService botService;
+    private final AppiumDriverManager driverManager;
     private final AppiumProperties appiumProperties;
 
     public record ParsedPlacement(String classCode, String rowLetter, short slotNumber, String canonicalName) {}
+
+    public record AutoBindSlot(
+            String udid,
+            String deviceName,
+            String placementName,
+            String accountUsername,
+            Integer dailyFollowLimit
+    ) {}
+
+    public record AutoBindRequest(
+            String classCode,
+            boolean confirm,
+            List<AutoBindSlot> assignments
+    ) {}
+
+    public record AutoBindProposal(
+            String udid,
+            String deviceName,
+            String proposedPlacement,
+            String accountUsername
+    ) {}
+
+    public record AlreadyBoundInfo(
+            String udid,
+            String deviceName,
+            String placementName
+    ) {}
+
+    public record AutoBindResponse(
+            boolean confirmed,
+            String classCode,
+            List<AutoBindProposal> proposals,
+            List<AlreadyBoundInfo> alreadyBound,
+            List<String> skippedNoFreeSlots,
+            List<BindPlacementResponse> boundResults
+    ) {}
 
     public record BindPlacementRequest(
             String placementName,
@@ -198,6 +234,94 @@ public class PlacementService {
                     toAccountView(account),
                     counts);
         }).toList();
+    }
+
+    @Transactional
+    public AutoBindResponse autoBind(AutoBindRequest req, String changedBy) {
+        if (req == null || req.classCode() == null || req.classCode().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "classCode is required (e.g. 202)");
+        }
+        String classCode = req.classCode().trim();
+
+        if (req.confirm() && req.assignments() != null && !req.assignments().isEmpty()) {
+            List<BindPlacementResponse> boundResults = new ArrayList<>();
+            for (AutoBindSlot slot : req.assignments()) {
+                BindPlacementRequest bindReq = new BindPlacementRequest(
+                        slot.placementName(),
+                        slot.udid(),
+                        slot.deviceName(),
+                        slot.accountUsername(),
+                        slot.dailyFollowLimit(),
+                        "AUTO_BIND");
+                boundResults.add(bind(bindReq, changedBy));
+            }
+            return new AutoBindResponse(true, classCode, List.of(), List.of(), List.of(), boundResults);
+        }
+
+        List<String> onlineUdids = driverManager.scanOnlineAdbDevices();
+        List<Placement> existingInClass = placementRepository.findByClassCodeOrderByRowLetterAscSlotNumberAsc(classCode);
+
+        Set<String> occupiedSlots = new HashSet<>();
+        for (Placement p : existingInClass) {
+            if (p.getDevice() != null) {
+                occupiedSlots.add(p.getPlacementName().toUpperCase());
+            }
+        }
+
+        List<String> freeSlots = new ArrayList<>();
+        for (char row = 'A'; row <= 'E'; row++) {
+            for (int slot = 1; slot <= 5; slot++) {
+                String name = classCode + "-" + row + slot;
+                if (!occupiedSlots.contains(name.toUpperCase())) {
+                    freeSlots.add(name);
+                }
+            }
+        }
+
+        List<AutoBindProposal> proposals = new ArrayList<>();
+        List<AlreadyBoundInfo> alreadyBound = new ArrayList<>();
+        List<String> skippedNoFreeSlots = new ArrayList<>();
+
+        int freeIndex = 0;
+        for (String udid : onlineUdids) {
+            DemoDevice existingDevice = deviceRepository.findByUdid(udid).orElse(null);
+            if (existingDevice != null) {
+                Placement bound = placementRepository.findByDeviceId(existingDevice.getId()).orElse(null);
+                if (bound != null) {
+                    alreadyBound.add(new AlreadyBoundInfo(
+                            udid, existingDevice.getDeviceName(), bound.getPlacementName()));
+                    continue;
+                }
+            }
+
+            String deviceName = (existingDevice != null && existingDevice.getDeviceName() != null && !existingDevice.getDeviceName().isBlank())
+                    ? existingDevice.getDeviceName()
+                    : driverManager.detectDeviceModel(udid);
+
+            if (freeIndex >= freeSlots.size()) {
+                skippedNoFreeSlots.add(udid);
+                continue;
+            }
+            String proposedSlot = freeSlots.get(freeIndex++);
+            proposals.add(new AutoBindProposal(udid, deviceName, proposedSlot, null));
+        }
+
+        if (!req.confirm()) {
+            return new AutoBindResponse(false, classCode, proposals, alreadyBound, skippedNoFreeSlots, List.of());
+        }
+
+        List<BindPlacementResponse> boundResults = new ArrayList<>();
+        for (AutoBindProposal proposal : proposals) {
+            BindPlacementRequest bindReq = new BindPlacementRequest(
+                    proposal.proposedPlacement(),
+                    proposal.udid(),
+                    proposal.deviceName(),
+                    proposal.accountUsername(),
+                    null,
+                    "AUTO_BIND");
+            boundResults.add(bind(bindReq, changedBy));
+        }
+        return new AutoBindResponse(true, classCode, proposals, alreadyBound, skippedNoFreeSlots, boundResults);
     }
 
     private void bindDeviceToPlacement(
